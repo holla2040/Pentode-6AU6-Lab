@@ -14,7 +14,10 @@
 | Self-biased stage | [▶ run](https://holla2040.github.io/Pentode-6AU6-Lab/web/#cb) | how real stages find their own bias |
 | Living datasheet | [▶ run](https://holla2040.github.io/Pentode-6AU6-Lab/web/#curves) | bias, swing and compression on the Ip(Vp) plane |
 
-Or run it locally: `python3 -m http.server 8000 --directory web`
+For a local preview, run `~/bin/md 7826` in the repository root and open
+[Plate characteristics](http://localhost:7826/web/index.html#curves).
+Click a cabinet or the board for a close-up. **Wiring** exposes the two copper
+layers and all seven socket connections.
 
 The follow-on to [Triode-6SN7-Lab](https://github.com/holla2040/Triode-6SN7-Lab)
 ([run it](https://holla2040.github.io/Triode-6SN7-Lab/)):
@@ -38,7 +41,9 @@ The tetrode kink of Lesson 4, for instance:
 
 [`…/web/?vg2=150&vp=60&sup=0#pentode`](https://holla2040.github.io/Pentode-6AU6-Lab/web/?vg2=150&vp=60&sup=0#pentode)
 
-`view` takes `TOP`, `INSIDE`, `OVER`, `BENCH`; booleans take `0`/`1`.
+All simulations accept `view=TOP`, `INSIDE` or `OVER`. Circuit simulations also
+offer `BENCH`, `BOARD`, `WIRING`, `SCOPE`, `GEN` and `SUPPLY`. Plate characteristics
+adds `TRACER`. Boolean parameters take `0` or `1`.
 
 ## Files
 
@@ -58,9 +63,9 @@ The tetrode kink of Lesson 4, for instance:
 | **Screen voltage** | 0–200 V | **The screen does the pulling.** At Vg2 = 0 even a 300 V plate moves nothing; raising Vg2 sets the current. |
 | Plate voltage | 0–300 V | Above the knee (~40 V) Ip is nearly FLAT — the screen isolates the cathode from the plate. Below it, electrons stall behind the suppressor and fall back to the screen: Ip drops, Ig2 spikes. |
 | Suppressor connected | on/off | **Uncheck for tetrode mode**: secondary electrons (orange) knocked off the plate escape to the screen whenever Vp < Vg2 — Ip sags ~60%, Ig2 jumps (the tetrode kink). Re-check and the suppressor's field shoves them back. |
-| Top / Inside / Overview / Bench | — | Top = cross-section down the axis (cathode, 3 grid rings, flattened plate). Inside = standing in the suppressor–plate gap. Drag to orbit, scroll to zoom. |
+| Top / Inside / Overview | — | Top = cross-section down the axis (cathode, 3 grid rings, flattened plate). Inside = standing in the suppressor–plate gap. Drag to orbit, scroll to zoom. |
 
-Meters: in-scene glowing text + panel rows for **Ip (plate)** and **Ig2
+The side panel shows **Ip (plate)** and **Ig2
 (screen)** currents, the space-charge cloud population, and g1 interception.
 
 ## Six experiments for students

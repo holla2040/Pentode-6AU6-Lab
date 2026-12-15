@@ -5,15 +5,9 @@ Canvas2D for the instruments, no install and no build step.
 
 **▶ [Run it without cloning anything](https://holla2040.github.io/Pentode-6AU6-Lab/)**
 
-Locally:
-
-```
-python3 -m http.server 8000 --directory web
-# then open http://localhost:8000/
-```
-
-Or just open `web/index.html`. It is static: an import map pulls three.js
-0.185.1 from a CDN, and nothing else is fetched. Deploys to GitHub Pages as-is.
+Run `~/bin/md 7826` or another static HTTP server from the repository root.
+Open [the lab](http://localhost:7826/web/index.html). Three.js 0.185.1
+and the three required addons ship under `vendor/three` with their MIT license.
 
 Pick a simulation from the dropdown, or deep-link with `#pentode`, `#amp`,
 `#cb`, `#curves`.
@@ -55,7 +49,12 @@ edits will not be picked up that way.
 | `engine.js` | particle physics, RNG, the three circuit solvers | **no** |
 | `selfcheck.js` | five physics regression suites | **no** |
 | `tube.js` | tube geometry, materials, lights, cameras | yes |
-| `bench.js` | bench props + the Canvas2D scope and curve tracer | yes |
+| `bench.js` | worktop, instrument placement and cables | yes |
+| `hardware.js` | shared materials and geometry helpers | yes |
+| `instruments.js` | CRTs, generator and analog supply | yes |
+| `layout.js` | socket pins, footprints and trace paths | no |
+| `layout.check.js` | socket and routing regression checks | no |
+| `circuit.js` | board, components, socket and copper artwork | yes |
 | `main.js` | boot, control panel, fixed-step loop | yes |
 | `index.html` | page, import map, panel markup | — |
 | `pyref.py` | dev tool: runs the **original** Blender scripts headless | — |
@@ -124,38 +123,34 @@ settings. Booleans take `0`/`1`.
 run before the first paint — the amplifier builds default to several hundred so
 the calibration and the bypass capacitors have settled by the time you look.
 
-## What differs from the Blender renders
+## Inspecting the bench
 
-- **Instruments are Canvas2D**, not curve and text objects. Sharper, and it
-  replaces `_build_scope`, `_push_traces`, `_build_tracer`, `_push_curves`,
-  `_write_pc_spline`, `_update_load_line`, `_ensure_fam_labels` and `_text`.
-- **The scope and tracer sit parallel to the Bench camera's image plane**
-  (`FACE_CAM` in `bench.js`), not at Blender's 48°. Only a plane parallel to
-  the image plane projects as a true rectangle — turning a panel to *face* the
-  lens is a different angle and still keystones it.
-- **The two instruments are one matched pair**: same size, same plane, same
-  depth. The tracer sits further out than a mirror of the scope would, because
-  the R_L-to-supply wire drop at x=2.95 and the supply's ground wire at x=3.45
-  are both nearer the camera than the instrument plane and so read *outboard*
-  of their own x — a mirrored panel would have them down its lower left.
-  Matching the scope's portrait panel is also why the plot box is 10 × 8
-  divisions of 0.26 × 0.45 rather than square ones: a square graticule adrift
-  in a tall empty panel looked worse, and the extra height buys resolution on
-  the current axis, where the load line and the operating dot live.
-- **Lights are spots, not area lamps.** three.js `RectAreaLight` cannot cast
-  shadows, and a directional light has no distance falloff — which lit the
-  plate bore far too hot. Spots keep the 1/d² decay an area lamp six units away
-  has. Intensities were retuned by eye against `../shots/`; there is no
-  conversion between Blender Watts and three.js candela.
-- **The Top cross-section is lighter inside** than
-  `../shots/3_top_nominal_Vp250.png`. Both key and rim lights cast shadow maps,
-  but EEVEE still puts less light down the plate bore than this does.
-- **No bloom.** Neither has any: the reference renders have no halo — the
-  electrons occlude the grid wires behind them. Emission strength rides
-  `emissiveIntensity` through `AgXToneMapping`, which is what EEVEE's default
-  view transform did.
+The instruments are original designs inspired by 1950s and early 1960s equipment.
+Click a cabinet in Bench to read its face. Close-ups hide the board and leads.
+The supply reads B+ and the sum of plate and screen currents, with a 10 mA
+full-scale limit. The tracer plots the simulated characteristic family directly.
+The dashed line is the load line, the ring marks the reference point and the
+bright dot follows the signal. The side panel controls the simulation.
 
-The physics is not on this list.
+**Board** shows the populated stage. **Wiring** looks through it from above,
+with the key gap at the top. The [GE basing diagram](../docs/6AU6A.pdf) on
+page 1 looks from below, so the pin sequence is mirrored here.
+
+| Pin | Connection |
+|---|---|
+| 1 | Control grid, input and TP1 |
+| 2 | Suppressor and internal shield, jumper to common |
+| 3, 4 | Heater terminals |
+| 5 | Plate, RL and TP2 |
+| 6 | Screen, RG2 and optional CG2 |
+| 7 | Cathode, RK and optional CK in Cathode bias, link to common otherwise |
+
+Solid traces show upper copper. The dashed common return is on the underside.
+The bypass and suppressor switches change the fitted parts and diagram.
+The cutaway, enlarged electrode spacing and suppressor toggle illustrate the
+simulation. This layout has no fabrication or electrical clearance validation.
+Run `node web/layout.check.js` from the repository root to check the pin order,
+pad connections, branch continuity and same-layer trace intersections.
 
 ## Notes
 

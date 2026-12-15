@@ -6,6 +6,7 @@
 // would silently change every time constant and the generator frequency.
 
 import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { SIMS, makeState, reset, step, DT } from "./engine.js";
 import { buildTube, applyHeat, pushParticles, makeCameras, resizeCameras,
@@ -88,18 +89,33 @@ const METERS = {
 
 // ------------- scene ---------------------------------------------------------
 const canvas = document.getElementById("gl");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha:true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-// EEVEE with raytracing off, default AgX view transform, no bloom pass — the
-// reference renders have no halo (electrons occlude the wires behind them).
-renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 1.0;
+// Keep the electron banks crisp against the warm metal and glass.
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.94;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color().setRGB(0.004, 0.005, 0.008);
 
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const room = new RoomEnvironment();
+scene.environment = pmrem.fromScene(room,0.04).texture;
+room.dispose();
+pmrem.dispose();
+scene.environmentIntensity = 0.23;
+const lamp = new THREE.DirectionalLight(0xfff0dc, 1.6);
+lamp.position.set(-6,-8,12);
+lamp.castShadow = true;
+lamp.shadow.mapSize.set(2048,2048);
+Object.assign(lamp.shadow.camera,{left:-13,right:13,top:10,bottom:-10,near:0.5,far:40});
+lamp.shadow.normalBias=0.013;
+lamp.shadow.bias=-0.00012;
+lamp.shadow.radius=3;
+scene.add(lamp, new THREE.HemisphereLight(0xfff7ee,0xd8dfff,0.16));
+renderer.shadowMap.autoUpdate=false;
 const tube = buildTube(scene);
 const bench = buildBench(scene);
 
@@ -107,19 +123,50 @@ let aspect = 1;
 const cams = makeCameras(aspect);
 let view = "OVER";
 let camera = cams[view];
-const controls = new OrbitControls(camera, canvas);
-controls.enableDamping = true;
+let controls, redraw=true;
+function invalidate(){ redraw=true; }
 
 function setView(which) {
   view = which;
   camera = cams[which];
   const v = VIEWS[which];
   camera.position.set(...v.pos);
-  controls.object = camera;
-  // OrbitControls orbits about the camera's own up; the top-down view uses +Y
-  controls.object.up.set(...(v.up || [0, 0, 1]));
+  camera.zoom=1;
+  camera.updateProjectionMatrix();
+  const target = [...v.target];
+  if (which==="SCOPE" || which==="GEN") {
+    const pos=(which==="SCOPE" ? bench.scope : bench.gen).base.position;
+    camera.position.x=Math.sign(pos.x)*Math.abs(v.pos[0]);
+    target[0]=pos.x;
+    camera.position.z+=pos.z-target[2];
+    target[2]=pos.z;
+  }
+  tube.root.visible=!["WIRING","GEN","SUPPLY"].includes(which);
+  for(const disk of tube.spacers)disk.visible=which!=="TOP";
+  lamp.intensity=which==="WIRING"?1.9:simKey==="pentode"?0.58:1.6;
+  updateBench(bench,simKey,params,view);
+  renderer.shadowMap.needsUpdate=true;
+  // The top and wiring cameras have a different up vector. Rebuild the
+  // orbit basis and discard any remaining momentum from the previous view.
+  controls?.dispose();
+  invalidate();
+  controls = new OrbitControls(camera,canvas);
+  controls.addEventListener("change",invalidate);
+  controls.enableDamping = true;
+  controls.minDistance = 0.15;
+  controls.maxDistance = 58;
+  controls.maxZoom = 15;
+  controls.minZoom = 0.45;
+  const guide = {
+    WIRING: "Component side · key at top. Solid lines show top copper. Dashed lines show the underside return. Pin 2 shares the internal shield.",
+    TRACER: "Grid bias runs from 0 to −5 V. The bright dot follows the dashed load line. The ring marks the DC bias.",
+    SUPPLY: "Plate and screen currents drive the ammeter. The voltmeter reads B+.",
+    BENCH: "Click an instrument or the board for a closer look.",
+    TOP: "Cross-section · mica spacers hidden. Cyan dots are electrons. Orange dots are secondaries.",
+  };
+  document.getElementById("guide").textContent = guide[which] || "";
   setPointMode(tube, camera, canvas.clientHeight || 1080);
-  controls.target.set(...v.target);
+  controls.target.set(...target);
   controls.update();
   for (const b of viewBtns) b.classList.toggle("on", b.dataset.v === which);
 }
@@ -127,16 +174,17 @@ function setView(which) {
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
+  invalidate();
   aspect = w / h;
   renderer.setSize(w, h, false);
   resizeCameras(cams, aspect);
   setPointMode(tube, camera, h);
 }
-addEventListener("resize", resize);
+new ResizeObserver(resize).observe(canvas);
 
 // ------------- sim state -----------------------------------------------------
 let simKey = (location.hash || "#pentode").slice(1);
-if (!(simKey in SIMS)) simKey = "pentode";
+if (!(Object.hasOwn(SIMS,simKey))) simKey = "pentode";
 let S, params;
 
 function loadSim(key) {
@@ -152,7 +200,11 @@ function loadSim(key) {
   dirty = true;
   warmUp();
   const wantView = new URLSearchParams(location.search).get("view");
-  setView(wantView && wantView in VIEWS ? wantView
+  for (const b of viewBtns) {
+    b.hidden=(key==="pentode" && !["TOP","INSIDE","OVER"].includes(b.dataset.v)) ||
+      (key!=="curves" && b.dataset.v==="TRACER");
+  }
+  setView(wantView && viewBtns.some(b=>!b.hidden&&b.dataset.v===wantView) ? wantView
                                        : (cfg.scope ? "BENCH" : "OVER"));
   simSel.value = key;
 }
@@ -168,7 +220,8 @@ function urlParams(key) {
   for (const c of CONTROLS[key]) {
     const v = q.get(c.k);
     if (v === null) continue;
-    out[c.k] = c.bool ? (v !== "0" && v !== "false") : parseFloat(v);
+    if(c.bool) out[c.k]=v!=="0" && v!=="false";
+    else if(v.trim() && Number.isFinite(+v)) out[c.k]=Math.min(c.max,Math.max(c.min,+v));
   }
   return out;
 }
@@ -188,7 +241,8 @@ function warmUp() {
 function applyVisibility() {
   tube.glass.visible = !!params.showGlass;
   tube.grid3.visible = params.sup !== false;
-  updateBench(bench, simKey, params);
+  updateBench(bench, simKey, params, view);
+  renderer.shadowMap.needsUpdate=true;
 }
 
 // ------------- panel ---------------------------------------------------------
@@ -202,13 +256,14 @@ simSel.onchange = () => loadSim(simSel.value);
 // web/#curves would otherwise land on whatever sim was already showing.
 addEventListener("hashchange", () => {
   const key = location.hash.slice(1);
-  if (key in SIMS && key !== simKey) loadSim(key);
+  if (Object.hasOwn(SIMS,key) && key !== simKey) loadSim(key);
 });
 
 const viewBtns = [];
 const viewsEl = document.getElementById("views");
 for (const [label, key] of [["Top", "TOP"], ["Inside", "INSIDE"],
-                            ["Overview", "OVER"], ["Bench", "BENCH"]]) {
+                            ["Overview", "OVER"], ["Bench", "BENCH"], ["Board","BOARD"], ["Wiring","WIRING"],
+                            ["Scope","SCOPE"], ["Tracer","TRACER"], ["Supply","SUPPLY"], ["Generator","GEN"]]) {
   const b = document.createElement("button");
   b.textContent = label;
   b.dataset.v = key;
@@ -247,13 +302,14 @@ function buildControls() {
     lab.append(document.createTextNode(c.label), val);
     const inp = document.createElement("input");
     inp.type = "range";
+    inp.id="control-"+c.k; lab.htmlFor=inp.id;
     inp.min = c.min; inp.max = c.max; inp.step = c.step;
     inp.value = params[c.k];
     inp.oninput = () => {
       params[c.k] = parseFloat(inp.value);
       show();
       if (c.k === "T") applyHeat(tube, params.T);
-      updateBench(bench, simKey, params);
+      updateBench(bench, simKey, params, view);
       dirty = true;
     };
     show();
@@ -266,18 +322,35 @@ function buildControls() {
 let running = true;
 const playBtn = document.getElementById("play");
 const setPlay = () => {
+  invalidate();
   playBtn.textContent = running ? "Pause" : "Run";
   playBtn.classList.toggle("on", running);
 };
 playBtn.onclick = () => { running = !running; setPlay(); };
 document.getElementById("reset").onclick =
-  () => { reset(S, params); steps = 0; warmUp(); };
+  () => { reset(S, params); steps = 0; warmUp(); dirty=true; };
 addEventListener("keydown", (e) => {
-  if (e.key === " ") { e.preventDefault(); running = !running; setPlay(); }
+  if (e.key === " " && !e.target.matches("input, select, button")) { e.preventDefault(); running = !running; setPlay(); }
+});
+
+// A short click in the bench camera selects the physical object under it.
+let down;
+canvas.addEventListener("pointerdown", e=>{ down=[e.clientX,e.clientY]; });
+canvas.addEventListener("pointerup", e=>{
+  if(view!=="BENCH" || e.button!==0 || !down || Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;
+  const rect=canvas.getBoundingClientRect();
+  const ray=new THREE.Raycaster();
+  ray.setFromCamera({x:2*(e.clientX-rect.left)/rect.width-1,y:1-2*(e.clientY-rect.top)/rect.height},camera);
+  const targets=new Map([[bench.scope.base,"SCOPE"],[bench.tracer.base,"TRACER"],
+    [bench.gen.base,"GEN"],[bench.psu.base,"SUPPLY"],[bench.boardRoot,"BOARD"],[tube.root,"OVER"]]);
+  const hit=ray.intersectObjects([...targets.keys()].filter(o=>o.visible),true)[0];
+  for(let o=hit?.object;o;o=o.parent) {
+    if(targets.has(o)){ setView(targets.get(o)); break; }
+  }
 });
 
 // ------------- loop ----------------------------------------------------------
-let acc = 0, prev = performance.now(), fps = 0, frames = 0, fpsT = prev,
+let acc = 0, prev = performance.now(),
     steps = 0, dirty = true;
 
 function tick(now) {
@@ -295,25 +368,19 @@ function tick(now) {
     if (acc > DT) acc = 0;
   }
 
-  pushParticles(tube, S);
+  controls.update();
+  if(!stepped && !dirty && !redraw)return;
+  redraw=false;
+  if(stepped || dirty)pushParticles(tube, S);
   const meterText = METERS[simKey](S, params);
   // the instrument canvases only change when the physics did; re-uploading
   // them every rAF is a few MB/frame of texture traffic for nothing
-  if (stepped || dirty) { drawInstruments(bench, simKey, S, params, meterText); }
+  if (stepped || dirty) { drawInstruments(bench, simKey, S, params); }
   dirty = false;
   meterEl.textContent = meterText;
   noteEl.textContent = params.sup === false ? "TETRODE MODE (no suppressor)" : "";
 
-  frames++;
-  if (now - fpsT > 500) {
-    fps = Math.round(frames * 1000 / (now - fpsT));
-    frames = 0; fpsT = now;
-  }
-  hudEl.innerHTML = `<b>${SIMS[simKey].label}</b> &nbsp; ${fps} fps &nbsp; ` +
-    `frame ${steps} &nbsp; cloud ${S.cloud} e- &nbsp; ` +
-    `${running ? "running" : "paused"}`;
-
-  controls.update();
+  hudEl.innerHTML = `<b>${running ? "●" : "Ⅱ"}</b>  ${SIMS[simKey].label}  ·  ${viewBtns.find(b=>b.dataset.v===view).textContent}`;
   renderer.render(scene, camera);
 }
 

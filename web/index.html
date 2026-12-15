@@ -7,15 +7,15 @@
 
 <script type="importmap">
 { "imports": {
-    "three": "https://unpkg.com/three@0.185.1/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.185.1/examples/jsm/"
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/"
 }}
 </script>
 
 <style>
   :root {
-    --bg: #0a0c10; --panel: #14171d; --edge: #262b34;
-    --ink: #d7dce4; --dim: #8b94a3; --hot: #4fd08a; --warn: #e8a33d;
+    --bg: #0b1011; --panel: #172022; --edge: #344244;
+    --ink: #ede9db; --dim: #afbfba; --hot: #a4e8bd; --warn: #e8a33d;
     --font: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
@@ -44,16 +44,17 @@
     color: var(--dim); margin: 0 0 10px; font-weight: 600;
   }
   select, button {
-    font: inherit; color: var(--ink); background: #1c212a;
+    font: inherit; color: var(--ink); background: #212d2f;
     border: 1px solid var(--edge); border-radius: 5px; padding: 6px 8px;
     cursor: pointer;
   }
   select { width: 100%; margin-bottom: 14px; }
   button:hover { background: #242a35; border-color: #39414f; }
-  button.on { background: #23422f; border-color: #2f6b45; color: #b9f0cf; }
+  button.on { background: #334c46; border-color: #76aa90; color: #cbffdf; }
 
   .row { display: flex; gap: 6px; margin-bottom: 8px; }
   .row button { flex: 1; padding: 6px 4px; font-size: 12px; }
+  #views { display:grid; }
 
   .ctl { margin-bottom: 11px; }
   .ctl label {
@@ -62,14 +63,14 @@
   }
   .ctl label span { color: var(--ink); font-variant-numeric: tabular-nums; }
   input[type=range] {
-    width: 100%; height: 18px; margin: 0; accent-color: #4a7fd0;
+    width: 100%; height: 18px; margin: 0; accent-color: #80c7ae;
     background: transparent; cursor: pointer;
   }
   .chk {
     display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
     cursor: pointer; font-size: 12.5px;
   }
-  .chk input { accent-color: #4a7fd0; width: 15px; height: 15px; margin: 0; }
+  .chk input { accent-color: #80c7ae; width: 15px; height: 15px; margin: 0; }
 
   hr { border: 0; border-top: 1px solid var(--edge); margin: 14px 0; }
 
@@ -82,6 +83,44 @@
   #help { color: var(--dim); font-size: 11.5px; margin-top: 14px; }
   #help a { color: #7aa7e0; }
 
+  #stage { min-height: 0; }
+  #stage::after { content:""; position:absolute; inset:0; pointer-events:none;
+    background:radial-gradient(ellipse, transparent 62%, #03070635); }
+  #hud { z-index:1; font: 11px/1.4 var(--font); padding:5px 9px;
+    border-radius:4px; background:#091012c9; color:#c3d9cf; }
+  #hud b { color:#ffc080; }
+  #panel { padding:18px; width:306px; }
+  #panel h1 { margin:0; font:600 20px/1.25 system-ui,sans-serif; letter-spacing:-.02em;
+    text-transform:none; color:var(--ink); }
+  #panel h1 span { color:#f1b978; font-family:var(--font); }
+  #panel h2 { font:600 10px var(--font); letter-spacing:.14em; color:var(--dim);
+    text-transform:uppercase; margin:15px 0 8px; }
+  #sim { margin:14px 0 9px; padding:9px; }
+  #meter { color:#b5e9c6; background:#0d1717; border-color:#304845; font-size:11.5px; }
+  #views { grid-template-columns: repeat(3,1fr); }
+  #views button { font-size:11.5px; }
+  #views:has([data-v=TRACER]:not([hidden])) [data-v=GEN] { grid-column:1/-1; }
+  .ctl { margin-bottom:8px; }
+  .ctl label { margin-bottom:0; }
+  .ctl label span { color:#f6c488; }
+  input[type=range] { appearance:none; height:16px; background:transparent; display:block; }
+  input[type=range]::-webkit-slider-runnable-track { background:#506060; height:3px; border-radius:4px; }
+  input[type=range]::-webkit-slider-thumb { appearance:none; width:12px; height:12px;
+    border-radius:50%; background:#98d5b8; margin-top:-4.5px; }
+  .chk { font:13px system-ui,sans-serif; }
+  #help a { color:#cddbcc; }
+  #guide { margin-top:10px; line-height:1.55; color:#cbcec1; font-size:11.5px; }
+  #guide:empty { display:none; }
+  #stage:has(#gl) { background:radial-gradient(ellipse at 50% 40%, #263033, #070d11 80%); }
+  @media(max-height:820px) {
+    #panel { padding:12px 15px 20px; }
+    #panel h2 { margin-top:10px; }
+    #views { gap:4px; }
+    #views button { padding:4px; }
+    .ctl { margin-bottom:6px; }
+    #meter { padding:7px 9px; }
+    hr { margin:10px 0; }
+  }
   @media (max-width: 760px) {
     body { flex-direction: column; }
     #panel { width: 100%; border-left: 0; border-top: 1px solid var(--edge);
@@ -95,14 +134,16 @@
 </div>
 
 <div id="panel">
-  <h1>Simulation</h1>
-  <select id="sim"></select>
+  <h1><span>6AU6</span> Pentode Lab</h1>
+  <select id="sim" aria-label="Simulation"></select>
 
   <div class="row">
     <button id="play">Run</button>
     <button id="reset">Reset</button>
   </div>
+  <h2>View</h2>
   <div class="row" id="views"></div>
+  <div id="guide"></div>
 
   <hr>
   <div id="controls"></div>
@@ -112,11 +153,8 @@
   <div id="note"></div>
 
   <div id="help">
-    Drag to orbit, scroll to zoom.
-    The sim is stateful — use <b>Reset</b>, not the browser back button.
-    <br><br>
-    Ported from the Blender original; physics verified against it by
-    <code>node web/selfcheck.js</code>.
+    Drag to orbit, right-drag to pan, scroll to zoom. Select a view again to recenter.
+    <br><br><a href="../docs/6AU6A.pdf" target="_blank" rel="noopener">GE 6AU6-A data sheet ↗</a>
   </div>
 </div>
 
